@@ -96,7 +96,16 @@ test('theme, project alias, budget, export, responsive navigation and clear', as
     await expect(page.locator('.donut')).toContainText('Tokens')
     for (const width of [1440, 1280, 768, 390]) {
       await page.setViewportSize({ width, height: 900 })
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+      // Let the chart's ResizeObserver update its canvas before measuring the page.
+      const scrollWidth = await page.evaluate(
+        () =>
+          new Promise<number>((resolve) => {
+            requestAnimationFrame(() => {
+              requestAnimationFrame(() => resolve(document.documentElement.scrollWidth))
+            })
+          }),
+      )
+      expect(scrollWidth).toBe(width)
     }
     await page.getByLabel('Open navigation').click()
     await page.getByRole('dialog').getByRole('button', { name: 'Settings' }).click()
