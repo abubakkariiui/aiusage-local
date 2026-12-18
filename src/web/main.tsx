@@ -466,7 +466,7 @@ function App() {
                   Reset filters
                 </Button>
               </section>
-            ) : !data || !status || !budget || (status.busy && !status.synced) ? (
+            ) : !data || !status || !budget || (status.busy && (!status.synced || !data.all)) ? (
               <IndexProgress progress={status?.progress} offline={offline} />
             ) : page === 'settings' ? (
               <Settings {...shared} status={status} post={post} />

@@ -30,11 +30,15 @@ export class Engine extends EventEmitter {
   private pending?: NodeJS.Timeout
   private lastRun = 0
   private lastFull = 0
+  private needsIndex: boolean
   constructor(isDemo: boolean, provider = '', store = new Store(isDemo)) {
     super()
     this.store = store
     this.scanner = new Scanner(store)
     this.data = store.get('snapshot', empty())
+    // Reports saved before the event index lack per-day session costs.
+    // Keep the snapshot for recovery if the first scan fails.
+    this.needsIndex = this.data.daily.length > 0 && !store.hasEvents()
     this.status = {
       demo: isDemo,
       provider,
@@ -51,6 +55,7 @@ export class Engine extends EventEmitter {
     }
   }
   get scope() {
+    if (this.needsIndex && this.status.busy) return empty()
     const agent = this.status.provider
     return !agent
       ? this.data
@@ -202,8 +207,9 @@ export class Engine extends EventEmitter {
         ? `Skipped ${skipped} malformed or unfinished log ${skipped === 1 ? 'line' : 'lines'}. Usage may be incomplete.`
         : ''
       const synced = new Date().toISOString()
-      const old = s.synced ? summarize(this.scope.daily).tokens : null
+      const old = s.synced && !this.needsIndex ? summarize(this.scope.daily).tokens : null
       this.store.save({ snapshot: data, synced, warning }, indexed, this.scanner.index())
+      this.needsIndex = false
       this.data = data
       if (scan) this.scanner.commit(scan.signature)
       const clients = new Map<string, Set<string>>()

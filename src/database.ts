@@ -31,6 +31,9 @@ export class Store {
     const row = this.db.prepare('SELECT data FROM file_index WHERE key=?').get(key)
     if (row) return JSON.parse(String(row.data))
   }
+  hasEvents() {
+    return !!this.db.prepare('SELECT 1 FROM events LIMIT 1').get()
+  }
   *range(from: string, to: string): Generator<Indexed> {
     for (const row of this.db
       .prepare('SELECT data FROM events WHERE day BETWEEN ? AND ? ORDER BY id')

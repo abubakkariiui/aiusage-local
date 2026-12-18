@@ -29,9 +29,11 @@ type Request = {
   }
 }
 
-function requests(text: string) {
+function requests(text: string, jsonLines: boolean) {
   let rows: Request[] = []
-  for (const line of text.split('\n')) {
+  // Legacy .json files are single, often indented documents. Only .jsonl
+  // stores one patch per line.
+  for (const line of jsonLines ? text.split('\n') : [text.trimStart()]) {
     if (!line.trim()) continue
     // Response patches may contain large tool outputs. Only request and result updates matter.
     if (/^\{"kind":[12],"k":\["requests",\d+,"(?!result")/.test(line)) continue
@@ -118,10 +120,12 @@ export class ChatScanner {
         if (meta.get(key)?.events?.length) continue
         try {
           const s = await stat(file)
-          const stamp = hash(file) + ':' + s.size + ':' + s.mtimeMs
+          const jsonLines = file.endsWith('.jsonl')
+          // Re-read snapshots cached as empty by the former line-based parser.
+          const stamp = (jsonLines ? '' : 'json:') + hash(file) + ':' + s.size + ':' + s.mtimeMs
           let cached = this.cache.get(file) ?? this.store?.cached<Cached>(hash(file))
           if (cached?.stamp !== stamp) {
-            const chat = requests(await readFile(file, { encoding: 'utf8', signal }))
+            const chat = requests(await readFile(file, { encoding: 'utf8', signal }), jsonLines)
             const workspace = path.join(path.dirname(file), '..', 'workspace.json')
             let project
             try {

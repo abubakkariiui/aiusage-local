@@ -7,7 +7,7 @@ import { summarize, csv } from './analytics.js'
 import { groupBy, money } from './shared.js'
 const cli = new Command()
   .name('aiusage')
-  .version('0.3.0')
+  .version('0.3.1')
   .description('Local AI coding analytics')
   .option('--demo', 'use isolated in-memory sample data')
   .option('--no-open', 'skip browser launch')

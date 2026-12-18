@@ -180,6 +180,24 @@ it('labels shared sessions by recorded client, including Desktop and VS Code, wi
   expect(result.sessions.find((s) => s.agent === 'codex')?.clients).toEqual(['Desktop'])
 })
 
+it('reads formatted VS Code JSON snapshots as documents alongside JSONL patches', async () => {
+  const env = isolated(temp())
+  const app = process.platform === 'darwin' ? join(env.HOME, 'Library', 'Application Support') : env.APPDATA
+  const dir = join(app, 'Code', 'User', 'globalStorage', 'emptyWindowChatSessions')
+  mkdirSync(dir, { recursive: true })
+  const request = {
+    requestId: 'private-id',
+    timestamp: Date.now(),
+    agent: { extensionId: { value: 'GitHub.copilot-chat' } },
+    modelId: 'copilot/gpt-5',
+    result: { usage: { promptTokens: 100, completionTokens: 12 } },
+  }
+  writeFileSync(join(dir, 'older.json'), JSON.stringify({ requests: [request] }, null, 2))
+  writeFileSync(join(dir, 'damaged.json'), '{\n  "requests": [')
+  const data = await load(env)
+  expect(data.sessions).toMatchObject([{ agent: 'copilot', tokens: 112, price: 'estimate' }])
+})
+
 it('counts final VS Code Copilot results once and scopes multi-day usage by request time', async () => {
   const f = fixture(temp())
   const app =

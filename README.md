@@ -65,7 +65,7 @@ Build and inspect the exact local package. Run the verifier from the checkout. I
 
 ```sh
 npm run pack:local
-tar -tvf aiusage-local-0.3.0.tgz
+tar -tvf aiusage-local-0.3.1.tgz
 npm run verify:pack
 ```
 
@@ -76,7 +76,7 @@ npm run verify:pack
 From the checkout after verification, install into a fresh folder.
 
 ```powershell
-$archive = (Resolve-Path .\aiusage-local-0.3.0.tgz).Path
+$archive = (Resolve-Path .\aiusage-local-0.3.1.tgz).Path
 $folder = Join-Path $env:TEMP ("aiusage-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $folder | Out-Null
 Set-Location $folder
@@ -88,7 +88,7 @@ npm.cmd install --omit=dev $archive
 ### macOS and Linux
 
 ```sh
-archive="$PWD/aiusage-local-0.3.0.tgz"
+archive="$PWD/aiusage-local-0.3.1.tgz"
 cd "$(mktemp -d)"
 npm init -y
 npm install --omit=dev "$archive"
@@ -150,6 +150,7 @@ Settings → Clear analytics removes the local snapshot and aliases after confir
 
 ## Troubleshooting
 
+- **After upgrading** — AIUsage shows indexing progress while it rebuilds older reports that lack daily session costs. It also rechecks formatted VS Code Copilot Chat `.json` files that an earlier version may have skipped. If a cost still shows **Unknown** after sync, expand the missing prices notice to identify the model.
 - **No browser** — open the exact URL printed in the terminal. Check the process is still running. A closed server shows a disconnected dashboard until the same address is reachable.
 - **No rows** — check dates, provider filters, local JSONL files and directory overrides. Use Rescan or run `doctor` with the server stopped. The demo always requires `--demo`.
 - **SQLite warning** Some Node 24 releases print an experimental SQLite warning on stderr.

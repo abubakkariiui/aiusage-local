@@ -7,10 +7,54 @@ import { fixture } from './fixture.mjs'
 import { parseEvent, type Cursor } from '../src/usage.js'
 import { Scanner } from '../src/sources.js'
 import { report } from '../src/adapter.js'
-import { summarize } from '../src/analytics.js'
+import { overview, summarize } from '../src/analytics.js'
 import { estimate } from '../src/pricing.js'
 const temp = () => mkdtempSync(join(tmpdir(), 'usage-index-'))
 afterEach(() => vi.unstubAllEnvs())
+
+it('withholds a legacy report until the multi-day Codex session has dated costs', async () => {
+  const f = fixture(temp())
+  for (const [k, v] of Object.entries(f.env))
+    if (v !== undefined && process.env[k] !== v) vi.stubEnv(k, v)
+  const model = 'gpt-6.3-astra'
+  const days = ['2026-12-18', '2026-12-19']
+  const records = days.map((day) => ({
+    type: 'token_usage_record',
+    timestamp: new Date(day + 'T12:00:00').toISOString(),
+    payload: {
+      model, response_id: day,
+      usage: { input_tokens: 1000, cached_input_tokens: 200, output_tokens: 100 },
+    },
+  }))
+  writeFileSync(f.codex, records.map((r) => JSON.stringify(r)).join('\n') + '\n')
+  const legacy = new Engine(false)
+  const usage = {
+    model, agent: 'codex', tokens: 1100, input: 800, read: 200, write: 0, output: 100,
+    cost: null, price: 'unknown',
+  }
+  legacy.store.save({
+    synced: records[0].timestamp,
+    snapshot: { sources: ['Codex'], sessions: [], daily: days.map((day) => ({ ...usage, day })) },
+  })
+  await legacy.close()
+  const engine = new Engine(false)
+  try {
+    const refresh = engine.refresh()
+    const during = engine.scope
+    await refresh
+    expect(during.daily).toHaveLength(0)
+    expect(engine.status.error).toBe('')
+    const filter = { from: days[1], to: days[1], model }
+    const data = await engine.forRange(filter)
+    const { current } = overview(data, filter)
+    expect(current).toMatchObject({ sessions: 1, tokens: 1100, estimates: 1 })
+    // Per million tokens: 800 uncached at $8, 200 cached at $0.40 and 100 output at $40.
+    expect(current.cost).toBeCloseTo(0.01048, 6)
+    expect(data.sessions.find((s) => s.model === model)?.cost).toBeCloseTo(0.01048, 6)
+  } finally {
+    await engine.close()
+  }
+})
 
 it('persists checkpoints, handles appends, rewrites, pricing changes and clearing the index', async () => {
   const f = fixture(temp())
