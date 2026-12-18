@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { fixture } from './fixture.mjs'
 import { dayKey, shift } from '../src/shared.js'
-import { binary } from '../src/adapter.js'
+import { binary } from './reference.js'
 import type { serve as serveType } from '../src/server.js'
 import type { Engine as EngineType } from '../src/engine.js'
 import { pathToFileURL } from 'node:url'
@@ -61,7 +61,10 @@ test('select a spike, isolate the leading agent and model, inspect sessions and 
     await page.getByRole('dialog').locator('input').fill('wrap')
     await page.keyboard.press('Enter')
     await expect(page.locator('canvas.preview')).toBeVisible()
-    const [png] = await Promise.all([page.waitForEvent('download'), page.getByText('Save PNG').click()])
+    const [png] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByText('Save PNG').click(),
+    ])
     expect(readFileSync(await png.path()).toString('hex', 0, 8)).toBe('89504e470d0a1a0a')
   } finally {
     await server.close()
@@ -104,7 +107,9 @@ test('theme, project alias, budget, export, responsive navigation and clear', as
     await server.close()
   }
 })
-test('isolated Claude and Codex logs refresh without a reload or duplicate count', async ({ page }) => {
+test('isolated Claude and Codex logs refresh without a reload or duplicate count', async ({
+  page,
+}) => {
   const root = mkdtempSync(join(tmpdir(), 'AI live Ω '))
   const f = fixture(root, dayKey())
   const complete = readFileSync(f.codex)
@@ -146,7 +151,9 @@ test('isolated Claude and Codex logs refresh without a reload or duplicate count
     process.env = old
   }
 })
-test('a model token shortfall and unfinished record do not block the overview', async ({ page }) => {
+test('a model token shortfall and unfinished record do not block the overview', async ({
+  page,
+}) => {
   const f = fixture(mkdtempSync(join(tmpdir(), 'AI model gap ')), dayKey())
   f.addCodexGap()
   appendFileSync(f.codex, '{')
@@ -215,7 +222,9 @@ test('All time shows early history, supports monthly drill-down, persists and ex
     ])
     expect(readFileSync(await download.path(), 'utf8')).toContain('"3200"')
     await page.getByRole('button', { name: '90D' }).click()
-    await expect(page.locator('tbody')).toHaveCount(0)
+    const row = page.locator('tbody tr').filter({ hasText: 'claude-' })
+    await expect(row).toContainText('1.6K')
+    await expect(row).toContainText(/Full session.*3.2K/)
     await allTime.click()
     await expect(page.locator('tbody')).toContainText('claude-')
   } finally {
@@ -267,8 +276,11 @@ test('empty state, new directories, partial coverage and app navigation', async 
     await page.getByText('Rescan').click()
     await expect(page.locator('.chart canvas')).toBeVisible()
     await page.getByRole('button', { name: 'Today', exact: true }).click()
-    await expect(page.getByText('Also active during this period')).toBeVisible()
-    await page.getByRole('button', { name: /claude-.*atlas/ }).click()
+    const row = page.locator('tbody tr').filter({ hasText: 'claude-' })
+    await expect(row).toContainText(/Full session.*3.2K/)
+    await row.click()
+    await expect(page.getByRole('dialog')).toContainText('1,600')
+    await page.keyboard.press('Escape')
     await expect(page.locator('tbody')).toContainText('claude-')
     for (const name of ['Live', 'Agents', 'Models', 'Insights', 'Overview']) {
       await page.locator('nav').getByRole('button', { name, exact: true }).click()
@@ -282,5 +294,28 @@ test('empty state, new directories, partial coverage and app navigation', async 
   } finally {
     await server.close()
     process.env = old
+  }
+})
+
+test('initial indexing shows live file progress and clears after sync', async ({ page }) => {
+  const { serve }: { serve: typeof serveType } = await import(dist('server'))
+  const { Engine }: { Engine: typeof EngineType } = await import(dist('engine'))
+  const engine = new Engine(true)
+  engine.status.busy = true
+  engine.status.progress = { checked: 1, total: 4, stage: 'Reading Codex logs' }
+  const server = await serve(engine, 0)
+  try {
+    await page.goto(server.url)
+    const bar = page.getByRole('progressbar', { name: 'Local log files checked' })
+    await expect(bar).toHaveAttribute('value', '1')
+    await expect(page.getByText('25%', { exact: true })).toBeVisible()
+    engine.emit('progress', { ...engine.status.progress, checked: 3 })
+    await expect(bar).toHaveAttribute('value', '3')
+    await expect(page.getByText('3 of 4 log files checked')).toBeVisible()
+    await engine.refresh()
+    await expect(bar).toHaveCount(0)
+    await expect(page.locator('.chart canvas')).toBeVisible()
+  } finally {
+    await server.close()
   }
 })

@@ -26,9 +26,11 @@ To try sample data without reading your own logs, run `npx aiusage-local --demo`
 
 Choose **All time** next to **90D** for every date in the available logs. Agent and model filters still apply. For histories longer than 120 days, select a monthly bar to open its daily breakdown. The dashboard omits prior-period comparisons in All time. CSV exports include the complete filtered history.
 
-## VS Code on Windows
+## Desktop, VS Code and CLI sessions
 
-Run `npx aiusage-local@latest` in a terminal under the same Windows account as the extensions. Open **Settings → Source detection** to check log counts. The initial dashboard covers 30 days. Choose **All time** to include older history and undated sessions.
+Live and Sessions show the client recorded by the agent. Search Sessions for **Desktop**, **VS Code** or **CLI** to find a specific client. Claude Code and Codex can share their session directories across clients. A resumed session can list multiple clients and counts once in total usage. Client labels describe the session history and may be unavailable.
+
+On Windows, run `npx aiusage-local@latest` under the same account as the extensions. Open **Settings → Source detection** to check log counts. The initial dashboard covers 30 days. Choose **All time** to include older history and undated sessions.
 
 | Extension | Local usage files |
 | --- | --- |
@@ -40,7 +42,9 @@ When the terminal's `HOME` differs from `USERPROFILE`, AIUsage checks both for C
 
 If usage looks low, stop the dashboard and run `npx aiusage-local@latest doctor`. Check `logFiles`, each agent's token total, `undatedSessions` and `missingPrices`. The compressed and archived counts are subsets of Codex logs and may overlap. A file may contain no usage records. Models without offline prices still count toward tokens. The cost chart includes only known prices.
 
-AIUsage reads local usage records. It cannot recover deleted logs, cloud-only sessions or activity that an extension never wrote to a supported format. GitHub Copilot CLI reports do not provide general coverage of VS Code Copilot Chat.
+AIUsage reads local usage records. It cannot recover deleted logs, cloud-only sessions or activity that an extension never wrote to a supported format. VS Code and Insiders Copilot Chat records with explicit prompt and output usage are read from workspace chatSessions and emptyWindowChatSessions. Repeated request IDs and session IDs already covered by native Copilot records are skipped. When cache details are missing, estimates treat prompt tokens as uncached. VS Code Chat files are checked on manual and periodic refresh.
+
+AIUsage also reads Cline tasks, Copilot session-state events, OpenCode SQLite messages and Gemini CLI chat records under `~/.gemini/tmp`. OpenCode reasoning tokens contribute to the recorded model. Explicitly free models with recorded zero costs are shown as zero.
 
 ## Run from this checkout
 
@@ -61,7 +65,7 @@ Build and inspect the exact local package. Run the verifier from the checkout. I
 
 ```sh
 npm run pack:local
-tar -tvf aiusage-local-0.2.2.tgz
+tar -tvf aiusage-local-0.3.0.tgz
 npm run verify:pack
 ```
 
@@ -72,7 +76,7 @@ npm run verify:pack
 From the checkout after verification, install into a fresh folder.
 
 ```powershell
-$archive = (Resolve-Path .\aiusage-local-0.2.2.tgz).Path
+$archive = (Resolve-Path .\aiusage-local-0.3.0.tgz).Path
 $folder = Join-Path $env:TEMP ("aiusage-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $folder | Out-Null
 Set-Location $folder
@@ -84,7 +88,7 @@ npm.cmd install --omit=dev $archive
 ### macOS and Linux
 
 ```sh
-archive="$PWD/aiusage-local-0.2.2.tgz"
+archive="$PWD/aiusage-local-0.3.0.tgz"
 cd "$(mktemp -d)"
 npm init -y
 npm install --omit=dev "$archive"
@@ -110,19 +114,29 @@ aiusage reindex
 aiusage --help
 ```
 
-Daily and monthly reports, JSON, CSV, doctor and reindex run a single refresh and exit. Diagnostics go to stderr. JSON output includes full-precision token and cost fields. Doctor checks the native binary and source report. Reindex replaces the saved snapshot. Stop an existing writer before using the same analytics home for a command. The provider option scopes displayed usage, reports and exports. Indexing and budget thresholds remain installation-wide. Browser preferences are local to the analytics home.
+Daily and monthly reports, JSON, CSV, doctor and reindex run a single refresh and exit. Diagnostics go to stderr. JSON output includes full-precision token and cost fields. Doctor reports local reader and source statistics. Reindex replaces the saved snapshot. Stop an existing writer before using the same analytics home for a command. The provider option scopes displayed usage, reports and exports. Indexing and budget thresholds remain installation-wide. Browser preferences are local to the analytics home.
 
 ## Data and coverage
 
-- The adapter pins [ccusage](https://github.com/ccusage/ccusage) 20.1.3. Its native packages cover Windows, macOS and Linux on x64 and arm64. Keep npm optional dependencies enabled. The executable resolves from the installed dependency. There is no startup download or shell command interpolation.
-- The verified [JSON report](https://ccusage.com/guide/json-output) is `daily --sections daily,session --by-agent --json --offline` with the system IANA timezone, a private working directory and an explicit empty config. DO_NOT_TRACK disables upstream telemetry. The tests compare it to the three separate candidate commands. Only unified agent/model daily rows contribute to time-series totals. Monthly rows are grouped locally. Session totals are independent. When possible, changed files trigger a bounded report using `--since`.
+- AIUsage reads local files directly. The npm package includes the compiled server and browser assets and has zero runtime npm dependencies. Building from source still requires development dependencies. Only development tests and `npm run compare` use ccusage to compare local reports.
+- The scanner caches normalized Claude and Codex records in SQLite. When a plain log grows and boundary checks pass, it resumes after the last complete line. Replaced, truncated or changed compressed logs are read again.
 - Claude Code uses `~/.claude/projects`, the Claude XDG location and `CLAUDE_CONFIG_DIR`. Nested subagent logs contribute dates to their parent session. Codex uses `sessions` and `archived_sessions` under `~/.codex` or `CODEX_HOME`. Active files take priority over matching archived copies. Within each directory, plain files take priority over compressed copies. Prefer absolute overrides.
-- File watches cover Claude Code, Codex and Cline extension tasks in VS Code and VS Code Insiders. AIUsage uses observed usage dates and hashed session keys. Project names come from Claude Code and Codex working-directory basenames. Ambiguous or unavailable projects remain unknown. Other agents may need a manual refresh or full reconciliation.
-- Multi-day session costs are never split by assumption. The session and project tables count sessions wholly covered by the selected dates. When only part of a session overlaps, open its full date range from Sessions to see totals. All time includes undated sessions, which are excluded from date-specific reports. Missing metadata can therefore make project totals lower than daily usage. The Live page shows last activity and changes between snapshots. It has no per-request stream or inferred token rate.
+- File watches cover Claude Code, Codex and Cline extension tasks in VS Code and VS Code Insiders. AIUsage uses observed usage dates and hashed session keys. Project names come from local workspace and working-directory basenames. Ambiguous or unavailable projects remain unknown. Other agents may need a manual refresh or full reconciliation.
+- Multi-day session costs are never split by assumption. For sessions that cross a date boundary, the dashboard reads the selected dates from the local usage index. Session and project totals include only usage within that range. If no breakdown is available, the session appears separately. All time includes undated sessions, which are excluded from date-specific reports. Missing metadata can therefore make project totals lower than daily usage. The Live page shows last activity and changes between snapshots. It has no per-request stream or inferred token rate.
 - All date labels use the server's local calendar. Weeks begin Monday. Today and the current month are incomplete. Comparisons use the immediately preceding equal number of calendar days. A zero baseline shows New or a dash. In a custom range, choose 1–1,096 days. Wrapped uses a full month or calendar year and ranks by tokens. Its PNG is generated locally without paths, project labels or session IDs.
 - When an agent reports more tokens than the available model detail accounts for, the difference appears as **Unattributed** in the daily model breakdown. This preserves the reported total without assigning those tokens to a specific model. A blank CSV cost with price `included` means the reported costs are already counted. Single-model sessions retain their own reported totals, so session and daily model attribution can differ.
-- Reported totals take precedence. The unified categories are uncached input, output, cache creation and cache reads. Reasoning is already included in output. Cache utilization is reads divided by input plus reads plus cache creation. Stored USD is used when reported, with bundled pricing estimates elsewhere. Unknown pricing remains unknown and partially priced totals show the known subtotal. Offline rates may lag. Costs are API equivalents. They cannot determine subscription charges or remaining quota.
+- Reported totals take precedence. The unified categories are uncached input, output, cache creation and cache reads. Reasoning is already included in output. Cache utilization is reads divided by input plus reads plus cache creation. Stored USD is used when reported, with bundled pricing estimates elsewhere. Estimates can differ from previous versions due to tier, context length and cache pricing. Missing rates leave costs unknown. Partial totals show only known costs. These are API equivalents and do not indicate subscription charges or remaining quota.
 - Daily, weekly and monthly alerts fire at most once per local period. Notifications require explicit permission and an open dashboard. The monthly comparison divides this month's API-equivalent usage across agents by the entered monthly subscription price. A zero limit disables the corresponding threshold.
+
+### Custom pricing
+
+Create `pricing.json` beside `usage.db` and rescan. Each row lists USD per million tokens in order of uncached input, output, cache reads and cache writes. For example, a custom model could use the following rates.
+
+```json
+[{"model":"my-model","from":"2026-01-01","tier":"standard","rates":[2,10,0.2,2.5]}]
+```
+
+Both `from` and `tier` are optional. The newest applicable date wins. Custom rates replace bundled estimates including multipliers. Recorded costs take precedence.
 
 ## Privacy, refresh and deletion
 
@@ -130,7 +144,7 @@ The server binds only to 127.0.0.1. Host and Origin are checked and mutations re
 
 SQLite stores a versioned snapshot, source labels, last sync, preferences, aliases, budget thresholds and alert history at `~/.aiusage/usage.db`. Set `AIUSAGE_HOME` to use another directory. Source logs are read locally. Prompts, replies, raw records and full source paths are excluded from the database and API. Project basenames and aliases are visible in project reports and their CSV exports. Treat these exports as private. Share the reviewed Wrapped image instead. URL filters and searches can remain in browser history.
 
-Chokidar waits for writes to settle and coalesces bursts. The scanner caches metadata by file stamp, checks for changes every minute and runs a full reconciliation about every 15 minutes when automatic refresh is enabled. The upstream reader can still scan history internally. A single writer replaces the normalized snapshot transactionally. The scanner skips malformed or unfinished JSON lines and displays a warning with the count. It retries changed files. Unreadable sources, inconsistent reports and empty results from damaged logs preserve the previous good snapshot. The browser reconnects via server-sent events. Settings can disable automatic refresh.
+Chokidar waits for writes to settle and coalesces bursts. The scanner caches metadata by file stamp, checks for changes every minute and runs a full reconciliation about every 15 minutes when automatic refresh is enabled. A single writer replaces the normalized snapshot transactionally. The scanner skips malformed or unfinished JSON lines and displays a warning with the count. It retries changed files. Unreadable sources, inconsistent reports and empty results from damaged logs preserve the previous good snapshot. The browser reconnects via server-sent events. Settings can disable automatic refresh.
 
 Settings → Clear analytics removes the local snapshot and aliases after confirmation. Logs, preferences and thresholds stay intact. Refresh or subsequent indexing can restore usage. To remove all app-owned state, stop the server and remove just `usage.db` and any SQLite sidecar files in the chosen analytics directory. Do not delete source directories.
 
@@ -138,7 +152,7 @@ Settings → Clear analytics removes the local snapshot and aliases after confir
 
 - **No browser** — open the exact URL printed in the terminal. Check the process is still running. A closed server shows a disconnected dashboard until the same address is reachable.
 - **No rows** — check dates, provider filters, local JSONL files and directory overrides. Use Rescan or run `doctor` with the server stopped. The demo always requires `--demo`.
-- **Missing binary** — reinstall with `--include=optional` on a supported architecture. Linux distributions also need a compatible native runtime. A Node 24 experimental SQLite warning on stderr is expected on some releases.
+- **SQLite warning** Some Node 24 releases print an experimental SQLite warning on stderr.
 - **Refresh failed** — allow an in-progress log write to finish, check directory permissions and retry. A skipped-line warning means readable usage is available but coverage may be incomplete. Reports have a 120-second limit and 128 MiB output cap. Only one writer may own a database at a time.
 - **Large datasets** — the current implementation holds normalized snapshots in memory, parses changed metadata files and groups reports server-side. It paginates results before responding. Very large histories can increase memory use and refresh latency.
 

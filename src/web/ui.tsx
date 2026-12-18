@@ -4,6 +4,7 @@ import { clsx } from 'clsx'
 import { twMerge } from 'tailwind-merge'
 import { X, Terminal, ChevronDown } from 'lucide-react'
 import { agentName, money, type Summary } from '../shared'
+
 export function Button({
   className,
   asChild = false,
@@ -70,29 +71,39 @@ export function Select({ children, label, ...props }: ComponentProps<'select'> &
 export const colors = ['#9674fa', '#50cabb', '#7198fc', '#e4b469', '#d697cc', '#88b269', '#c9adff']
 export const color = (s: string, i = 0) =>
   ({ claude: colors[0], codex: colors[1], gemini: colors[2] })[s] ?? colors[3 + (i % 4)]
-export function Mark({ name }: { name: string }) {
+const images = import.meta.glob<string>('./assets/*.png', { eager: true, import: 'default' })
+const logos = new Map(
+  Object.entries(images).map(([file, src]) => [file.slice('./assets/'.length).replace(/(-color)?\.png$/, ''), src]),
+)
+
+const modelLogos: [RegExp, string, string][] = [
+  [/^(claude|sonnet|opus|haiku)\b/i, 'anthropic', 'Anthropic'],
+  [/^(gpt|o[134]|codex)\b/i, 'openai', 'OpenAI'],
+  [/^gemini\b/i, 'gemini', 'Gemini'],
+  [/^grok/i, 'grok', 'Grok'],
+  [/^gemma/i, 'gemma', 'Gemma'],
+  [/^deepseek/i, 'deepseek', 'DeepSeek'],
+  [/^qwen/i, 'qwen', 'Qwen'],
+  [/^lfm\d/i, 'liquid', 'Liquid AI'],
+  [/^mai-code\b/i, 'microsoft', 'Microsoft AI'],
+  [/^mimo\b/i, 'xiaomimimo', 'Xiaomi MiMo'],
+  [/^minimax\b/i, 'minimax', 'MiniMax'],
+  [/^nemotron\b/i, 'nvidia', 'NVIDIA'],
+  [/^ring-\d/i, 'antgroup', 'Ant Group'],
+  [/^big-pickle$/i, 'opencode', 'OpenCode Zen'],
+]
+
+export function ModelMark({ name }: { name: string }) {
+  const model = name.replace(/^.*\//, '').replace(/^(anthropic|openai):/i, '')
+  const match = modelLogos.find(([pattern]) => pattern.test(model))
+  return match ? <Mark name={match[1]} title={match[2]} /> : null
+}
+
+export function Mark({ name, title = agentName(name) }: { name: string; title?: string }) {
+  const logo = logos.get(name)
   return (
-    <span title={agentName(name)} className={'mark ' + name}>
-      {name === 'claude' ? (
-        <svg viewBox="0 0 24 24">
-          {Array.from({ length: 13 }, (_, i) => (
-            <path
-              key={i}
-              d="M12 12L12 2.5"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              transform={'rotate(' + (i * 360) / 13 + ' 12 12)'}
-            />
-          ))}
-        </svg>
-      ) : name === 'gemini' ? (
-        <svg viewBox="0 0 24 24">
-          <path d="M12 0Q13 11 24 12Q13 13 12 24Q11 13 0 12Q11 11 12 0" fill="currentColor" />
-        </svg>
-      ) : (
-        <Terminal />
-      )}
+    <span title={title} className={'mark ' + name}>
+      {logo ? <img src={logo} alt="" width={20} height={20} /> : <Terminal />}
     </span>
   )
 }

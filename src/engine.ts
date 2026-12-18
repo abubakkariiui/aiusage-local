@@ -3,20 +3,22 @@ import { EventEmitter } from 'node:events'
 import chokidar, { type FSWatcher } from 'chokidar'
 import { Store, empty } from './database.js'
 import { Scanner, sources } from './sources.js'
-import { report, SourceError } from './adapter.js'
+import { aggregate, events, identities, SourceError } from './adapter.js'
+import { prices } from './pricing.js'
 import { demo } from './demo.js'
 import {
   agentName,
   dayKey,
   periodStarts,
   type Snapshot,
+  type Filter,
   type Status,
   type Limits,
   type Preferences,
 } from './shared.js'
-import { summarize } from './analytics.js'
+import { slice, summarize } from './analytics.js'
 export class Engine extends EventEmitter {
-  scanner = new Scanner()
+  scanner: Scanner
   readonly signal = new AbortController()
   readonly store: Store
   data: Snapshot
@@ -31,6 +33,7 @@ export class Engine extends EventEmitter {
   constructor(isDemo: boolean, provider = '', store = new Store(isDemo)) {
     super()
     this.store = store
+    this.scanner = new Scanner(store)
     this.data = store.get('snapshot', empty())
     this.status = {
       demo: isDemo,
@@ -56,6 +59,24 @@ export class Engine extends EventEmitter {
           daily: this.data.daily.filter((r) => r.agent === agent),
           sessions: this.data.sessions.filter((r) => r.agent === agent),
         }
+  }
+  async forRange(f: Filter): Promise<Snapshot> {
+    const data = this.scope
+    if (f.range === 'all' || this.status.demo) return data
+    const { overlap } = slice(data, { from: f.from, to: f.to })
+    if (!overlap.length) return data
+    const bounded = aggregate(
+      this.store.range(f.from, f.to),
+      new Map(data.sessions.map((s) => [s.id, s])),
+    )
+    const ids = new Set(overlap.map((r) => r.id))
+    const scoped = bounded.sessions.filter((r) => ids.has(r.id))
+
+    const replaced = new Set(scoped.map((r) => r.id))
+    return {
+      ...data,
+      sessions: [...data.sessions.filter((r) => !replaced.has(r.id)), ...scoped],
+    }
   }
   emitUpdate() {
     this.status.version++
@@ -95,17 +116,22 @@ export class Engine extends EventEmitter {
   }
   clear() {
     if (this.status.busy) throw new Error()
-    this.scanner = new Scanner()
-    this.store.save({
-      snapshot: empty(),
-      warning: '',
-      synced: '',
-      sent: {},
-      prefs: { ...this.store.prefs, aliases: {} },
-    })
+    this.scanner = new Scanner(this.store)
+    this.store.save(
+      {
+        snapshot: empty(),
+        warning: '',
+        synced: '',
+        sent: {},
+        prefs: { ...this.store.prefs, aliases: {} },
+      },
+      [],
+      new Map(),
+    )
     this.data = empty()
     Object.assign(this.status, {
       logFiles: undefined,
+      clientCounts: undefined,
       synced: '',
       error: '',
       warning: '',
@@ -140,7 +166,16 @@ export class Engine extends EventEmitter {
         s.busy = true
         this.emitUpdate()
       }
-      const scan = s.demo ? undefined : await this.scanner.scan(signal)
+      let lastProgress = 0
+      const report = (progress: NonNullable<Status['progress']>) => {
+        if (!s.busy) return
+        const now = Date.now()
+        if (s.progress?.stage === progress.stage && now - lastProgress < 120) return
+        lastProgress = now
+        s.progress = progress
+        this.emit('progress', progress)
+      }
+      const scan = s.demo ? undefined : await this.scanner.scan(signal, process.env, report)
       s.logFiles = scan?.logFiles
       const full = force || Date.now() - this.lastFull >= 15 * 60 * 1000 || !!s.error
       if (!full && scan && scan.signature === this.scanner.signature) return
@@ -148,33 +183,14 @@ export class Engine extends EventEmitter {
         s.busy = true
         this.emitUpdate()
       }
-      this.lastRun = Date.now()
-      // A suffix snapshot is safe only when it contains every changed session in full.
-      let since = full ? undefined : scan?.since
-      if (since) {
-        const boundary = since
-        if (
-          this.data.daily.some((r) => !['claude', 'codex'].includes(r.agent)) ||
-          this.data.sessions.some(
-            (r) => !r.dates.length || (r.dates[0] < boundary && r.dates.at(-1)! >= boundary),
-          )
-        )
-          since = undefined
+      if (s.progress) {
+        report({ ...s.progress, stage: 'Building your dashboard' })
+        await new Promise<void>((resolve) => setImmediate(resolve))
       }
-      let data = scan ? await report(signal, scan.meta, scan.env, since) : demo()
-      if (since && scan) {
-        const boundary = since
-        if (
-          data.sessions.some((r) => !r.dates.length || r.dates[0] < boundary) ||
-          data.daily.some((r) => !['claude', 'codex'].includes(r.agent))
-        ) {
-          data = await report(signal, scan.meta, scan.env)
-        } else {
-          data.daily = [...this.data.daily.filter((r) => r.day < boundary), ...data.daily]
-          data.sessions = [...this.data.sessions.filter((r) => r.dates[0] < boundary), ...data.sessions]
-          data.sources = [...new Set(data.daily.map((r) => agentName(r.agent)))]
-        }
-      } else this.lastFull = Date.now()
+      this.lastRun = Date.now()
+      const indexed = scan ? [...events(scan.meta, prices(this.store.pricingFile))] : []
+      const data = scan ? aggregate(indexed, identities(scan.meta)) : demo()
+      if (full) this.lastFull = Date.now()
       signal.throwIfAborted()
       const skipped = scan?.skipped ?? 0
       if (skipped && !data.daily.length && this.data.daily.length) {
@@ -187,9 +203,19 @@ export class Engine extends EventEmitter {
         : ''
       const synced = new Date().toISOString()
       const old = s.synced ? summarize(this.scope.daily).tokens : null
-      this.store.save({ snapshot: data, synced, warning })
+      this.store.save({ snapshot: data, synced, warning }, indexed, this.scanner.index())
       this.data = data
       if (scan) this.scanner.commit(scan.signature)
+      const clients = new Map<string, Set<string>>()
+      for (const session of this.scope.sessions) {
+        for (const client of session.clients ?? []) {
+          const label = agentName(session.agent) + ' / ' + client
+          const ids = clients.get(label) ?? new Set<string>()
+          ids.add(session.id)
+          clients.set(label, ids)
+        }
+      }
+      s.clientCounts = Object.fromEntries([...clients].map(([name, ids]) => [name, ids.size]))
       Object.assign(s, {
         synced,
         warning,
@@ -200,11 +226,13 @@ export class Engine extends EventEmitter {
       this.check()
     } catch (e) {
       s.error =
-        e instanceof SourceError
+        e instanceof SourceError ||
+        (e instanceof Error && e.message.startsWith('Invalid pricing.json'))
           ? e.message
           : 'Refresh failed. Check local storage and source permissions.'
     } finally {
       if (s.busy || s.error) {
+        s.progress = undefined
         s.busy = false
         this.emitUpdate()
       }
@@ -220,7 +248,7 @@ export class Engine extends EventEmitter {
       ignoreInitial: true,
       followSymlinks: false,
       ignored: (p, stats) =>
-        !!stats?.isFile() && !/(?:\.jsonl(?:\.zst)?|[\\/]ui_messages\.json)$/.test(p),
+        !!stats?.isFile() && !/(?:\.jsonl(?:\.zst)?|\.json|\.db(?:-wal)?)$/.test(p),
       awaitWriteFinish: { stabilityThreshold: 500, pollInterval: 100 },
     })
     this.watcher

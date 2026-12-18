@@ -23,7 +23,6 @@ import {
   ShieldCheck,
   Menu,
   ArrowRight,
-  LoaderCircle,
 } from 'lucide-react'
 import {
   dayKey,
@@ -37,7 +36,7 @@ import {
   type Group,
   type QueryFilter,
 } from '../shared'
-import { Button, Dialog, Select, get, encode, when, exact } from './ui'
+import { Button, Dialog, ModelMark, Select, get, encode, when, exact } from './ui'
 import { Charts, Heatmap, Metrics, type Go } from './charts'
 import { Table } from './tables'
 import { type BudgetData, type Post, Settings, Sources, Budgets, Insights, Wrapped } from './pages'
@@ -57,6 +56,23 @@ const navigation = [
 const isGroup = (page: string): page is Group =>
   ['agents', 'models', 'sessions', 'projects'].includes(page)
 const initial: Preferences = { theme: 'dark', watch: true, notifications: false, aliases: {} }
+function IndexProgress({ progress, offline }: { progress: Status['progress']; offline: boolean }) {
+  const { checked = 0, total = 0, stage = 'Finding local logs' } = progress ?? {}
+  const percent = total ? Math.floor(checked * 100 / total) : 0
+  return (
+    <section className="empty">
+      <div className="index-progress">
+        <h2 role="status">{offline ? 'Waiting for the local server…' : stage}</h2>
+        <progress aria-label="Local log files checked" value={checked} max={total || 1} />
+        <div>
+          <span>{total ? checked.toLocaleString() + ' of ' + total.toLocaleString() + ' log files checked' : 'Indexing local usage'}</span>
+          <strong>{percent}%</strong>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 function App() {
   const [url, setUrl] = useState(location.href)
   const [status, update] = useState<Status>(),
@@ -141,6 +157,10 @@ function App() {
       tick(Date.now())
     }, 15000)
     const stream = new EventSource('/api/events')
+    stream.addEventListener('progress', (event) => {
+      const progress: Status['progress'] = JSON.parse(event.data)
+      update(current => current?.busy ? { ...current, progress } : current)
+    })
     let seq = 0
     stream.onmessage = async () => {
       const request = ++seq
@@ -230,6 +250,9 @@ function App() {
     sort: params.get('sort') ?? (page === 'live' ? 'last' : ''),
     order: params.get('order') ?? '',
   })
+  const unpriced = data?.models.filter(
+    m => m.partial || (m.cost === null && m.key !== 'Unattributed'),
+  ) ?? []
   const nav = (command = false) =>
     navigation
       .filter(([, label]) => !command || label.toLowerCase().includes(search.toLowerCase()))
@@ -428,16 +451,15 @@ function App() {
                 model breakdown. They appear as Unattributed with no separate charge.
               </div>
             )}
-            {filters &&
-              data &&
-              (data.current.partial ||
-                (data.current.cost === null &&
-                  data.current.unattributedTokens !== data.current.tokens)) && (
-                <div className="notice">
-                  Missing prices · USD totals only include known costs. Tokens still count. Check Models
-                  for missing or partial prices.
-                </div>
-              )}
+            {filters && unpriced.length > 0 && (
+              <details className="notice">
+                <summary className="cursor-pointer">
+                  Missing prices for {unpriced.length} {unpriced.length === 1 ? 'model' : 'models'}.
+                  {' '}Tokens are included. Costs show known amounts only.
+                </summary>
+                <p>{unpriced.map(m => m.name).join(', ')}</p>
+              </details>
+            )}
             {error && !data ? (
               <section className="empty">
                 <Button onClick={() => go('overview', { range: '30', agent: '', model: '' })}>
@@ -445,10 +467,7 @@ function App() {
                 </Button>
               </section>
             ) : !data || !status || !budget || (status.busy && !status.synced) ? (
-              <section className="empty">
-                <LoaderCircle className="animate-spin" />
-                <h2>{offline ? 'Waiting for the local server…' : 'Indexing local usage…'}</h2>
-              </section>
+              <IndexProgress progress={status?.progress} offline={offline} />
             ) : page === 'settings' ? (
               <Settings {...shared} status={status} post={post} />
             ) : page === 'budgets' ? (
@@ -492,6 +511,7 @@ function App() {
                         <div className="flex flex-wrap gap-2 mt-4">
                           {data.models.map((m) => (
                             <Button key={m.key} onClick={() => go('sessions', { model: m.key })}>
+                              <ModelMark name={m.key} />
                               {m.name} · {exact(m.tokens)} tokens <ArrowRight />
                             </Button>
                           ))}

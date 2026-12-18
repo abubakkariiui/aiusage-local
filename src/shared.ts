@@ -10,7 +10,9 @@ export type Usage = {
   price: 'stored' | 'estimate' | 'unknown' | 'partial' | 'included'
 }
 export type Daily = Usage & { day: string }
+export type Client = 'Desktop' | 'VS Code' | 'CLI' | 'Exec' | 'JetBrains' | 'Cursor'
 export type Session = Usage & {
+  clients?: Client[]
   id: string
   project: string
   name: string
@@ -40,6 +42,8 @@ export type Summary = {
   estimates: number
 }
 export type Item = Summary & {
+  clients?: Client[]
+  fullSession?: Pick<Summary, 'tokens' | 'cost' | 'partial'> & { dates: string[] }
   key: string
   name: string
   agent: string
@@ -57,8 +61,10 @@ export type QueryFilter = Filter | { range: 'all'; agent?: string; model?: strin
 export type Insight = { title: string; detail: string; filter: Partial<Filter> }
 export type Status = {
   demo: boolean
+  clientCounts?: Record<string, number>
   logFiles?: { claude: number; codex: number; compressed: number; archived: number; cline: number }
   busy: boolean
+  progress?: { checked: number; total: number; stage: string }
   error: string
   warning: string
   synced: string
@@ -90,6 +96,7 @@ export type Listing = {
   items: Item[]
   count: number
   limited: number
+  undated: number
   overlap: { id: string; name: string; dates: string[]; agent: string }[]
 }
 export const dayKey = (date = new Date()) =>
@@ -120,6 +127,7 @@ export const agentName = (s: string) =>
     gemini: 'Gemini CLI',
     copilot: 'GitHub Copilot',
     opencode: 'OpenCode',
+    ollama: 'Ollama',
   })[s] || s
 export const money = (n: number | null) =>
   n === null

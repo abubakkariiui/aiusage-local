@@ -607,17 +607,19 @@ section {
   height: 14px;
   stroke-width: 2;
 }
-.mark.claude {
-  color: #ef9168;
-  background: #e2855620;
+.mark:has(img) {
+  background: transparent;
 }
-.mark.codex {
-  color: var(--teal);
-  background: #47c7ac16;
+.mark img {
+  width: 17px;
+  height: 17px;
 }
-.mark.gemini {
-  color: #779fff;
-  background: #709afa20;
+.mark.codex img {
+  width: 20px;
+  height: 20px;
+}
+[data-theme='dark'] .mark:is(.anthropic, .openai, .copilot, .grok, .cline, .opencode, .liquid, .xiaomimimo, .ollama) img {
+  filter: invert(1);
 }
 .table-card {
   padding: 0;
@@ -812,6 +814,34 @@ dd {
   padding: 55px 20px;
   gap: 8px;
 }
+.index-progress {
+  width: min(100%, 420px);
+  font-variant-numeric: tabular-nums;
+}
+.index-progress progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  margin: 18px 0 10px;
+  appearance: none;
+  overflow: hidden;
+  border: none;
+  border-radius: 99px;
+  background: var(--line);
+}
+.index-progress progress::-webkit-progress-bar { background: var(--line); }
+.index-progress progress::-webkit-progress-value { background: var(--violet); border-radius: 99px; }
+.index-progress progress::-moz-progress-bar { background: var(--violet); border-radius: 99px; }
+@media (prefers-reduced-motion: no-preference) {
+  .index-progress progress::-webkit-progress-value { transition: width 120ms linear; }
+}
+.index-progress > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+}
+.index-progress strong { color: var(--violet); }
 .empty > svg {
   color: var(--violet);
   width: 30px;

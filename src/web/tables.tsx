@@ -11,6 +11,8 @@ import {
 } from 'lucide-react'
 import {
   compact,
+  dateLabel,
+  dayKey,
   agentName,
   type Listing,
   type Item,
@@ -18,7 +20,7 @@ import {
   type Preferences,
   type QueryFilter,
 } from '../shared'
-import { Button, Dialog, Mark, exact, costLabel, get, encode, when, cache } from './ui'
+import { Button, Dialog, Mark, ModelMark, exact, costLabel, get, encode, when, cache } from './ui'
 import { AgentTags, type Go } from './charts'
 export type PrefProps = { prefs: Preferences; save: (p: Preferences) => Promise<boolean> }
 type TableProps = PrefProps & {
@@ -76,6 +78,16 @@ function Detail({
         </form>
       )}
       {error && <p role="alert">{error}</p>}
+      {item.fullSession && (
+        <>
+          <h3>Full session</h3>
+          <p>
+            {exact(item.fullSession.tokens)} tokens · {costLabel(item.fullSession)}
+          </p>
+          <p>Active on {item.fullSession.dates.join(', ')}</p>
+          <h3>Selected dates</h3>
+        </>
+      )}
       <dl>
         {Object.entries({
           'API-equivalent cost': costLabel(item),
@@ -87,6 +99,7 @@ function Detail({
           'Cache utilization': cache(item),
           Sessions: item.sessions,
           Agents: item.agents.map(agentName).join(', '),
+          ...(item.clients?.length ? { Client: item.clients.join(', ') } : {}),
           Models: item.mix.join(', '),
           'Last activity': when(item.last),
         }).map(([k, v]) => (
@@ -100,7 +113,10 @@ function Detail({
       <dl>
         {item.breakdown.map((m) => (
           <div className="row" key={m.name}>
-            <dt>{m.name}</dt>
+            <dt className="flex items-center gap-2">
+              <ModelMark name={m.name} />
+              {m.name}
+            </dt>
             <dd>
               {exact(m.tokens)} tokens · {costLabel(m)}
             </dd>
@@ -141,14 +157,15 @@ export function Table({ group, small, live, filter, go, params, version, ...pref
   const order = small || live ? 'desc' : params.get('order') || 'desc'
   const page = small || live ? 1 : Number(params.get('page')) || 1
   const [selected, select] = useState<Item>()
-  const [result, set] = useState<Listing>()
-  const [failed, fail] = useState(false)
   const path = group + '?' + encode({ ...filter, sort, order, q, page, size: small ? 5 : 15 })
+  const [listing, set] = useState<{ path: string; rows: Listing }>()
+  const result = listing?.path === path ? listing.rows : undefined
+  const [failed, fail] = useState(false)
   useEffect(() => {
     const ctl = new AbortController()
     fail(false)
     get<Listing>(path, ctl.signal)
-      .then(set)
+      .then((rows) => set({ path, rows }))
       .catch(() => {
         if (!ctl.signal.aborted) fail(true)
       })
@@ -170,6 +187,14 @@ export function Table({ group, small, live, filter, go, params, version, ...pref
       )}
     </th>
   )
+  const period =
+    group !== 'sessions' || filter.range === 'all'
+      ? ''
+      : filter.from !== filter.to
+        ? 'selected dates'
+        : filter.from === dayKey()
+          ? 'Today'
+          : dateLabel(filter.from)
   const paired = group === 'projects' || group === 'sessions'
   return (
     <section className="table-card">
@@ -190,7 +215,7 @@ export function Table({ group, small, live, filter, go, params, version, ...pref
             <Search />
             <input
               aria-label={'Search ' + group}
-              placeholder={'Search ' + group}
+              placeholder={group === 'sessions' ? 'Search sessions or clients' : 'Search ' + group}
               value={q}
               maxLength={96}
               onChange={(e) => go(group, { q: e.target.value, page: '1' })}
@@ -214,11 +239,11 @@ export function Table({ group, small, live, filter, go, params, version, ...pref
                 {head(group.slice(0, -1), 'name')}
                 <th>{group === 'agents' ? 'Models' : 'Agents'}</th>
                 {group === 'sessions' ? <th>Project</th> : head('Sessions', 'sessions')}
-                {head('Tokens', 'tokens')}
+                {head(period ? 'Tokens · ' + period : 'Tokens', 'tokens')}
                 {!paired && (
                   <th title="Cache read tokens / (input + cache reads + cache writes)">Cache hit</th>
                 )}
-                {head('Cost', 'cost')}
+                {head(period ? 'Cost · ' + period : 'Cost', 'cost')}
                 {paired && head('Last active', 'last')}
                 <th />
               </tr>
@@ -232,15 +257,32 @@ export function Table({ group, small, live, filter, go, params, version, ...pref
                         <Folder className="folder" />
                       ) : group === 'agents' ? (
                         <Mark name={item.key} />
+                      ) : group === 'models' ? (
+                        <ModelMark name={item.key} />
                       ) : null}
                       <span className={group === 'sessions' ? 'mono' : ''}>{item.name}</span>
                     </button>
                   </td>
-                  <td>{group === 'agents' ? item.mix.length : <AgentTags agents={item.agents} />}</td>
+                  <td>
+                    {group === 'agents' ? item.mix.length : <AgentTags agents={item.agents} />}
+                    {group === 'sessions' && item.clients?.length ? (
+                      <small className="block muted">{item.clients.join(', ')}</small>
+                    ) : null}
+                  </td>
                   <td>{group === 'sessions' ? item.project : item.sessions}</td>
-                  <td title={exact(item.tokens)}>{compact(item.tokens)}</td>
+                  <td title={exact(item.tokens)}>
+                    {compact(item.tokens)}
+                    {item.fullSession && (
+                      <small className="block muted">Full session · {compact(item.fullSession.tokens)}</small>
+                    )}
+                  </td>
                   {!paired && <td>{cache(item)}</td>}
-                  <td className="strong">{costLabel(item)}</td>
+                  <td className="strong">
+                    {costLabel(item)}
+                    {item.fullSession && (
+                      <small className="block muted">Full session · {costLabel(item.fullSession)}</small>
+                    )}
+                  </td>
                   {paired && <td className="muted">{when(item.last)}</td>}
                   <td>
                     <ChevronRight size={14} />
@@ -272,8 +314,12 @@ export function Table({ group, small, live, filter, go, params, version, ...pref
       )}
       {result && result.limited > 0 && (
         <p className="pad">
-          {result.limited} sessions with incomplete dates or spanning the range boundary are excluded.
-          Daily reports retain their actual usage.
+          {result.undated > 0 && (
+            <span>{result.undated} undated sessions appear only in All time. </span>
+          )}
+          {result.limited > result.undated && (
+            <span>Some multi-day sessions have no breakdown for the selected dates.</span>
+          )}
         </p>
       )}
       {!small && !live && result && result.count > 15 && (

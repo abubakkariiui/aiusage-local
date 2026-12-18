@@ -3,12 +3,14 @@ import { mkdtempSync, readFileSync, writeFileSync, appendFileSync, mkdirSync } f
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
-import { binary, parseReport, report } from '../src/adapter.js'
+import { report } from '../src/adapter.js'
+import { binary, parseReport } from './reference.js'
 import { Scanner } from '../src/sources.js'
 import { dayKey, shift, span, periodStarts } from '../src/shared.js'
 import { overview, rank, summarize, csv, slice } from '../src/analytics.js'
 import { demo } from '../src/demo.js'
 import { Store } from '../src/database.js'
+import { serve } from '../src/server.js'
 import { Engine } from '../src/engine.js'
 import { fixture, isolated } from './fixture.mjs'
 import { vi } from 'vitest'
@@ -97,6 +99,58 @@ it('handles zero usage, missing binary, missing pricing and partial totals', () 
   expect(summarize(data.daily.filter((r) => r.agent === 'claude')).cost).toBeNull()
   expect(overview(data, { from: '2026-10-21', to: '2026-10-21' }).insights).toEqual([])
 })
+it('keeps Unicode separators inside a JSONL record and counts malformed lines', async () => {
+  const f = fixture(temp())
+  const row = JSON.parse(readFileSync(f.claude, 'utf8'))
+  row.message.content[0].text = 'a\u2028b\u2029c'
+  writeFileSync(f.claude, JSON.stringify(row) + '\r\n{')
+  const scan = await new Scanner().scan(new AbortController().signal, f.env)
+  expect(scan.skipped).toBe(1)
+  expect(scan.meta.get('claude:test')?.name).toBe('atlas')
+})
+it('joins Windows cwd variants and estimates missing Astra Fast costs after reconciliation', async () => {
+  const f = fixture(temp())
+  const rows = readFileSync(f.codex, 'utf8')
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+  rows[0].payload.cwd = 'c:\\Users\\secret\\Atlas'
+  rows[1].payload.cwd = 'C:/Users/secret/Atlas/'
+  writeFileSync(f.codex, rows.map((row) => JSON.stringify(row)).join('\n'))
+  const scan = await new Scanner().scan(new AbortController().signal, f.env)
+  const raw = command(f.env, 'daily', '--sections', 'daily,session', '--by-agent')
+  const session = raw.session.find((r: { agent: string }) => r.agent === 'codex')
+  const daily = raw.daily[0].agents.find((r: { agent: string }) => r.agent === 'codex')
+  for (const row of [session, daily]) {
+    row.totalCost = 0
+    const m = row.modelBreakdowns[0]
+    m.modelName = 'gpt-6.3-astra'
+    m.cost = 0
+    m.missingPricing = true
+    m.tierBreakdowns = [
+      {
+        tier: 'fast',
+        inputTokens: 800,
+        outputTokens: 100,
+        cacheReadTokens: 200,
+        cacheCreationTokens: 0,
+      },
+    ]
+  }
+  raw.daily[0].totalCost = raw.totals.totalCost = 0.025
+  const data = parseReport(raw, scan.meta)
+  expect(data.sessions.find((r) => r.agent === 'codex')).toMatchObject({
+    name: 'Atlas',
+    tokens: 1100,
+    price: 'estimate',
+    cost: 0.02096,
+  })
+  expect(summarize(data.daily).cost).toBeCloseTo(0.04596, 10)
+  session.modelBreakdowns[0].tierBreakdowns[0].inputTokens--
+  expect(parseReport(raw).sessions.find((r) => r.agent === 'codex')?.cost).toBeNull()
+  session.totalCost = 1
+  expect(parseReport(raw).sessions.find((r) => r.agent === 'codex')?.cost).toBe(1)
+})
 it('does not allocate multi-day sessions to the last day', async () => {
   const f = fixture(temp())
   f.add('2', '2026-10-22')
@@ -108,6 +162,41 @@ it('does not allocate multi-day sessions to the last day', async () => {
   expect(single.limited).toBe(1)
   expect(summarize(single.daily).tokens).toBe(1600)
   expect(summarize(slice(data, { from: '2026-10-21', to: '2026-10-22' }).sessions).tokens).toBe(4300)
+})
+it('lists active multi-day sessions with only the selected local dates and usage', async () => {
+  const f = fixture(temp())
+  f.add('2', '2026-10-22')
+  f.add('3', '2026-10-23')
+  for (const [key, value] of Object.entries(f.env))
+    if (value !== undefined && process.env[key] !== value) vi.stubEnv(key, value)
+  const engine = new Engine(false)
+  const server = await serve(engine, 0)
+  try {
+    await engine.refresh()
+    const url = server.url + '/api/'
+    const query = '?from=2026-10-22&to=2026-10-22&agent=claude'
+    const [sessions, projects, overview] = await Promise.all(
+      ['sessions', 'projects', 'overview'].map(async route => (await fetch(url + route + query)).json()),
+    )
+    expect(sessions.count).toBe(1)
+    expect(sessions.overlap).toEqual([])
+    expect(sessions.items[0]).toMatchObject({
+      dates: ['2026-10-22'],
+      tokens: 1600,
+      cost: 0.025,
+      last: expect.stringContaining('2026-10-22'),
+      fullSession: { tokens: 4800, dates: ['2026-10-21', '2026-10-22', '2026-10-23'] },
+    })
+    expect(projects.items[0]).toMatchObject({ sessions: 1, tokens: 1600 })
+    expect(overview.current).toMatchObject({ sessions: 1, tokens: 1600 })
+    const csv = await (await fetch(url + 'exports' + query + '&group=sessions')).text()
+    expect(csv).toContain('"1600"')
+    const all = await (await fetch(url + 'sessions?range=all&agent=claude')).json()
+    expect(all.items[0].tokens).toBe(4800)
+    expect(all.items[0].fullSession).toBeUndefined()
+  } finally {
+    await server.close()
+  }
 })
 it('commits atomically, coalesces imports, keeps good data after malformed input and persists settings', async () => {
   const f = fixture(temp(), dayKey())

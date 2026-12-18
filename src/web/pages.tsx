@@ -43,6 +43,12 @@ export function Sources({ status: s }: { status: Status }) {
             </div>
           </>
         )}
+        {Object.entries(s.clientCounts ?? {}).sort().map(([client, count]) => (
+          <div className="row" key={client}>
+            <dt>{client}</dt>
+            <dd>{count} {count === 1 ? 'session' : 'sessions'}</dd>
+          </div>
+        ))}
         <div className="row">
           <dt>Report timezone</dt>
           <dd>{s.timezone}</dd>
@@ -53,9 +59,9 @@ export function Sources({ status: s }: { status: Status }) {
         </div>
       </dl>
       <p>
-        File counts cover all dates. Claude Code and Codex share local logs with their VS Code
-        extensions. Choose All time to include older or undated sessions. Remote sessions require
-        running AIUsage where the logs are stored.
+        File counts cover all dates. Live and Sessions show Desktop, VS Code and CLI when recorded.
+        Search Sessions by client name. A shared session appears under each recorded client and counts once in totals.
+        Remote sessions require local usage logs.
       </p>
     </section>
   )

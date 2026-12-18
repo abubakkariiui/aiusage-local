@@ -2,7 +2,7 @@ import Fastify from 'fastify'
 import assets from '@fastify/static'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
-import { overview, rank, slice, csv, historyWindow } from './analytics.js'
+import { matches, overview, rank, slice, csv, historyWindow } from './analytics.js'
 import { dayKey, shift, span, type Listing } from './shared.js'
 import type { Engine } from './engine.js'
 const label = z
@@ -23,7 +23,12 @@ const query = z.strictObject({
   group: z.enum(['daily', 'sessions', 'projects', 'agents', 'models']).default('daily'),
 })
 const amount = z.number().min(0).max(1e9)
-const budgets = z.strictObject({ daily: amount, weekly: amount, monthly: amount, subscription: amount })
+const budgets = z.strictObject({
+  daily: amount,
+  weekly: amount,
+  monthly: amount,
+  subscription: amount,
+})
 const preferences = z.strictObject({
   theme: z.enum(['dark', 'light']),
   watch: z.boolean(),
@@ -61,6 +66,10 @@ export async function serve(engine: Engine, port?: number) {
   const send = (version: number) => {
     for (const res of clients) res.write('data: ' + JSON.stringify({ version }) + '\n\n')
   }
+  const progress = (value: unknown) => {
+    for (const res of clients) res.write('event: progress\ndata: ' + JSON.stringify(value) + '\n\n')
+  }
+  engine.on('progress', progress)
   engine.on('change', send)
   app.get('/api/events', (req, reply) => {
     reply.hijack()
@@ -105,22 +114,28 @@ export async function serve(engine: Engine, port?: number) {
     'projects',
     'exports',
   ] as const) {
-    app.get('/api/' + route, (req, reply) => {
+    app.get('/api/' + route, async (req, reply) => {
       const args = query.parse(req.query)
-      const data = engine.scope
       if (args.range && (args.from || args.to))
         return reply.code(400).send({ error: 'All time cannot include fixed dates' })
       const bounds =
         args.range === 'all'
-          ? historyWindow(data, args)
+          ? historyWindow(engine.scope, args)
           : { from: args.from ?? shift(dayKey(), -29), to: args.to ?? dayKey() }
       const f = { ...args, ...bounds }
       const length = span(f.from, f.to)
       if (!args.range && (length < 1 || length > 1096))
         return reply.code(400).send({ error: 'Choose 1 to 1,096 days or All time' })
+      const history = engine.scope
+      const data =
+        route === 'exports' && args.group === 'daily' ? history : await engine.forRange(f)
       if (route === 'overview' || route === 'timeseries' || route === 'insights') {
         const result = overview(data, f)
-        return route === 'overview' ? result : route === 'timeseries' ? result.series : result.insights
+        return route === 'overview'
+          ? result
+          : route === 'timeseries'
+            ? result.series
+            : result.insights
       }
       const range = slice(data, f)
       const group = route === 'exports' ? args.group : route
@@ -145,12 +160,16 @@ export async function serve(engine: Engine, port?: number) {
           ]),
         )
       const { sort, order, page, size } = args
+      const clientSearch =
+        group === 'sessions' && /^(?:cli|desktop|vs code|exec|jetbrains|cursor)$/i.test(args.q)
       const rows = rank(range, group, engine.store.prefs.aliases)
         .filter((r) =>
-          [r.name, r.key, r.project, ...r.mix, ...r.agents]
-            .join(' ')
-            .toLowerCase()
-            .includes(args.q.toLowerCase()),
+          clientSearch
+            ? r.clients?.some((c) => c.toLowerCase() === args.q.toLowerCase())
+            : [r.name, r.key, r.project, ...r.mix, ...r.agents, ...(r.clients ?? [])]
+                .join(' ')
+                .toLowerCase()
+                .includes(args.q.toLowerCase()),
         )
         .sort((a, b) => {
           const x = a[sort] ?? -1,
@@ -163,6 +182,7 @@ export async function serve(engine: Engine, port?: number) {
             'name',
             'agent',
             'mix',
+            'clients',
             'tokens',
             'input',
             'output',
@@ -175,6 +195,19 @@ export async function serve(engine: Engine, port?: number) {
             'last',
           ]),
         )
+      const items = rows.slice((page - 1) * size, page * size)
+      // Compare only the visible sessions, keeping agent and model filters intact.
+      if (group === 'sessions' && !args.range && items.length) {
+        const visible = new Map(items.map((item) => [item.key, item]))
+        const sessions = history.sessions.filter((r) => visible.has(r.id) && matches(f, r))
+        for (const full of rank({ sessions, daily: [] }, 'sessions')) {
+          const item = visible.get(full.key)!
+          if (full.dates.length > item.dates.length) {
+            const { tokens, cost, partial, dates } = full
+            item.fullSession = { tokens, cost, partial, dates }
+          }
+        }
+      }
       const overlap =
         group === 'sessions'
           ? range.overlap
@@ -187,12 +220,16 @@ export async function serve(engine: Engine, port?: number) {
       return {
         overlap,
         count: rows.length,
-        items: rows.slice((page - 1) * size, page * size),
+        items,
         limited: range.limited,
+        undated: range.limited - range.overlap.length,
       } satisfies Listing
     })
   }
-  await app.register(assets, { root: fileURLToPath(new URL('./web', import.meta.url)), wildcard: false })
+  await app.register(assets, {
+    root: fileURLToPath(new URL('./web', import.meta.url)),
+    wildcard: false,
+  })
   app.setNotFoundHandler((req, reply) =>
     req.method === 'GET' &&
     /^\/(overview|live|agents|models|projects|sessions|settings|budgets|insights|wrapped)?$/.test(
@@ -221,6 +258,7 @@ export async function serve(engine: Engine, port?: number) {
     url,
     close: async () => {
       clearInterval(heartbeat)
+      engine.off('progress', progress)
       engine.off('change', send)
       for (const client of clients) client.end()
       await app.close()

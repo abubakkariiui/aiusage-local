@@ -114,6 +114,7 @@ export function rank(
       })
       return {
         ...summarize(values, list),
+        clients: [...new Set(list.flatMap((r) => r.clients ?? []))],
         name,
         key,
         breakdown,

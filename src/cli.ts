@@ -5,10 +5,9 @@ import { Engine } from './engine.js'
 import { serve } from './server.js'
 import { summarize, csv } from './analytics.js'
 import { groupBy, money } from './shared.js'
-import { binary } from './adapter.js'
 const cli = new Command()
   .name('aiusage')
-  .version('0.2.2')
+  .version('0.3.0')
   .description('Local AI coding analytics')
   .option('--demo', 'use isolated in-memory sample data')
   .option('--no-open', 'skip browser launch')
@@ -56,7 +55,6 @@ async function main() {
     process.once('SIGTERM', cancel)
     process.once('SIGINT', cancel)
     try {
-      if (action === 'doctor') binary()
       await engine.refresh()
       if (engine.status.error) throw new Error(engine.status.error)
       if (engine.status.warning) console.error(engine.status.warning)
@@ -122,7 +120,7 @@ async function main() {
           JSON.stringify(
             {
               ok: true,
-              ccusage: '20.1.3',
+              reader: 'built-in',
               offline: true,
               sources,
               synced,
@@ -212,7 +210,7 @@ async function main() {
 main().catch((e) => {
   const msg = e instanceof Error ? e.message : ''
   console.error(
-    /^(Port |Analytics |Unable to open|Could not (parse|reconcile|validate)|ccusage |Unsupported or missing|Inaccessible usage|Malformed or unfinished|Refresh failed)/.test(
+    /^(Port |Analytics |Unable to open|Could not (parse|reconcile|validate)|Unsupported or missing|Invalid pricing.json|Inaccessible usage|Malformed or unfinished|Refresh failed)/.test(
       msg,
     )
       ? msg

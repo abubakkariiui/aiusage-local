@@ -1,4 +1,11 @@
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, renameSync } from 'node:fs'
+import {
+  mkdtempSync,
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  existsSync,
+  renameSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, dirname, delimiter, basename } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
@@ -35,7 +42,8 @@ const pkg = join(modules, 'aiusage-local')
 const manifest = JSON.parse(readFileSync(join(pkg, 'package.json'), 'utf8'))
 assert.equal(manifest.name, 'aiusage-local')
 assert.equal(manifest.version, process.env.npm_package_version)
-assert.equal(manifest.dependencies.ccusage, '20.1.3')
+assert.deepEqual(manifest.dependencies, {})
+assert(!existsSync(join(modules, 'ccusage')))
 const bin = join(pkg, manifest.bin.aiusage)
 assert(readFileSync(bin, 'utf8').startsWith('#!/usr/bin/env node'))
 assert(existsSync(join(modules, '.bin', process.platform === 'win32' ? 'aiusage.cmd' : 'aiusage')))

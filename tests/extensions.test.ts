@@ -6,6 +6,7 @@ import { zstdCompressSync } from 'node:zlib'
 import { fixture, isolated } from './fixture.mjs'
 import { Scanner } from '../src/sources.js'
 import { Engine } from '../src/engine.js'
+import { DatabaseSync } from 'node:sqlite'
 import { report } from '../src/adapter.js'
 import { slice, summarize } from '../src/analytics.js'
 import { dayKey } from '../src/shared.js'
@@ -34,7 +35,10 @@ it.runIf(process.platform === 'win32')(
     delete env.CLAUDE_CONFIG_DIR
     const data = await load(env)
     expect(summarize(data.daily).tokens).toBe(4300)
-    expect(summarize(data.daily.filter((row) => row.agent === 'codex')).cost).toBeCloseTo(0.002025, 8)
+    expect(summarize(data.daily.filter((row) => row.agent === 'codex')).cost).toBeCloseTo(
+      0.002025,
+      8,
+    )
   },
 )
 
@@ -112,7 +116,9 @@ it('updates Cline extension usage from VS Code storage before the next full reco
     await engine.refresh()
     expect(engine.status.error).toBe('')
     const file = join(
-      process.platform === 'darwin' ? join(env.HOME, 'Library', 'Application Support') : env.APPDATA,
+      process.platform === 'darwin'
+        ? join(env.HOME, 'Library', 'Application Support')
+        : env.APPDATA,
       'Code',
       'User',
       'globalStorage',
@@ -147,4 +153,93 @@ it('updates Cline extension usage from VS Code storage before the next full reco
   } finally {
     await engine.close()
   }
+})
+
+it('labels shared sessions by recorded client, including Desktop and VS Code, without duplication', async () => {
+  const f = fixture(temp())
+  const row = JSON.parse(readFileSync(f.claude, 'utf8'))
+  writeFileSync(
+    f.claude,
+    ['claude-desktop', 'cli', 'claude-vscode']
+      .map((entrypoint) => JSON.stringify({ ...row, entrypoint }))
+      .join('\n'),
+  )
+  const lines = readFileSync(f.codex, 'utf8').trim().split('\n')
+  const header = JSON.parse(lines[0])
+  header.payload.originator = 'codex_desktop'
+  header.payload.source = 'vscode'
+  lines[0] = JSON.stringify(header)
+  writeFileSync(f.codex, lines.join('\n'))
+  const result = await load(f.env)
+  expect(result.sessions).toHaveLength(2)
+  expect(result.sessions.find((s) => s.agent === 'claude')?.clients).toEqual([
+    'Desktop',
+    'CLI',
+    'VS Code',
+  ])
+  expect(result.sessions.find((s) => s.agent === 'codex')?.clients).toEqual(['Desktop'])
+})
+
+it('counts final VS Code Copilot results once and scopes multi-day usage by request time', async () => {
+  const f = fixture(temp())
+  const app =
+    process.platform === 'darwin'
+      ? join(f.env.HOME, 'Library', 'Application Support')
+      : f.env.APPDATA
+  const dir = join(app, 'Code', 'User', 'workspaceStorage', 'one', 'chatSessions')
+  mkdirSync(dir, { recursive: true })
+  const req = (day: number) => ({
+    requestId: 'private-request-' + day,
+    timestamp: new Date(2026, 9, day, 12).getTime(),
+    agent: { extensionId: { value: 'GitHub.copilot-chat' } },
+    modelId: 'copilot/gpt-5',
+  })
+  const result = {
+    usage: { promptTokens: 100, completionTokens: 20 },
+    metadata: { promptTokens: 100, outputTokens: 20 },
+  }
+  const records = [
+    { kind: 0, v: { requests: [req(20)] } },
+    { kind: 1, k: ['requests', 0, 'result'], v: result },
+    { kind: 1, k: ['requests', 0, 'result'], v: result },
+    { kind: 2, k: ['requests'], v: [{ ...req(21), result }] },
+  ]
+  writeFileSync(join(dir, 'private-chat.jsonl'), records.map((r) => JSON.stringify(r)).join('\n'))
+  const scan = await new Scanner().scan(signal, f.env)
+  const data = await report(signal, scan.meta, scan.env)
+  expect(data.sessions.filter((s) => s.agent === 'copilot')).toMatchObject([
+    { clients: ['VS Code'], dates: ['2026-10-20', '2026-10-21'], tokens: 240, price: 'estimate' },
+  ])
+  expect(summarize(data.daily).tokens).toBe(2940)
+  expect(JSON.stringify(data)).not.toContain('private-')
+  const day = await report(signal, scan.meta, scan.env, '2026-10-21', '2026-10-21')
+  expect(day.sessions.find((s) => s.agent === 'copilot')?.tokens).toBe(120)
+})
+
+it('reads OpenCode reasoning and recorded free costs directly', async () => {
+  const env = isolated(temp())
+  const dir = join(env.XDG_DATA_HOME, 'opencode')
+  mkdirSync(dir, { recursive: true })
+  const db = new DatabaseSync(join(dir, 'opencode.db'))
+  db.exec('CREATE TABLE message (session_id TEXT, time_created INTEGER, data TEXT)')
+  const models = ['test-free', 'big-pickle']
+  for (const modelID of models) {
+    db.prepare('INSERT INTO message VALUES (?,?,?)').run(
+      'ses_1',
+      Date.now(),
+      JSON.stringify({
+        modelID,
+        role: 'assistant',
+        providerID: 'opencode',
+        cost: 0,
+        tokens: { input: 10, output: 2, reasoning: 3 },
+      }),
+    )
+  }
+  db.close()
+  const { meta } = await new Scanner().scan(signal, env)
+  const result = report(signal,meta)
+  expect(result.daily).toHaveLength(2)
+  expect(summarize(result.daily)).toMatchObject({ tokens: 30, output: 10, stored: 2, cost: 0 })
+  expect(result.sessions[0].dates).toEqual([dayKey()])
 })
