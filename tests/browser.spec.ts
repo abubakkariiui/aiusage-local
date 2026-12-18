@@ -223,6 +223,32 @@ test('All time shows early history, supports monthly drill-down, persists and ex
     process.env = old
   }
 })
+test('partial prices default to tokens and source counts do not expose paths', async ({ page }) => {
+  const f = fixture(mkdtempSync(join(tmpdir(), 'AI price coverage ')), dayKey())
+  const row = JSON.parse(readFileSync(f.claude, 'utf8'))
+  delete row.costUSD
+  row.message.model = 'unknown-123'
+  writeFileSync(f.claude, JSON.stringify(row) + '\n')
+  const old = { ...process.env }
+  Object.assign(process.env, f.env)
+  const server = await start(false)
+  try {
+    await page.goto(server.url)
+    await expect(page.getByText(/Missing prices/)).toBeVisible()
+    await expect(page.locator('.donut')).toContainText('Tokens')
+    await expect(page.locator('.metrics section').nth(1)).toHaveAttribute('title', '2,700 tokens')
+    await page.getByRole('button', { name: 'Cost', exact: true }).click()
+    await expect(page.locator('.donut')).toContainText('Known cost')
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    await expect(page.getByText('1 total · 0 compressed · 0 archived')).toBeVisible()
+    const status = await (await page.request.get(server.url + '/api/status')).json()
+    expect(status.logFiles).toMatchObject({ claude: 1, codex: 1, cline: 0 })
+    expect(JSON.stringify(status)).not.toMatch(/secret|rollout|\.jsonl|AI price coverage/)
+  } finally {
+    await server.close()
+    process.env = old
+  }
+})
 test('empty state, new directories, partial coverage and app navigation', async ({ page }) => {
   const { isolated } = await import('./fixture.mjs')
   const root = mkdtempSync(join(tmpdir(), 'empty Ω '))

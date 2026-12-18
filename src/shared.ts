@@ -57,6 +57,7 @@ export type QueryFilter = Filter | { range: 'all'; agent?: string; model?: strin
 export type Insight = { title: string; detail: string; filter: Partial<Filter> }
 export type Status = {
   demo: boolean
+  logFiles?: { claude: number; codex: number; compressed: number; archived: number; cline: number }
   busy: boolean
   error: string
   warning: string
@@ -115,6 +116,7 @@ export const agentName = (s: string) =>
   ({
     claude: 'Claude Code',
     codex: 'Codex',
+    cline: 'Cline',
     gemini: 'Gemini CLI',
     copilot: 'GitHub Copilot',
     opencode: 'OpenCode',

@@ -24,6 +24,25 @@ export function Sources({ status: s }: { status: Status }) {
           <dt>Detected</dt>
           <dd>{s.sources.join(', ') || 'No usage detected'}</dd>
         </div>
+        {s.logFiles && (
+          <>
+            <div className="row">
+              <dt>Claude Code logs</dt>
+              <dd>{s.logFiles.claude}</dd>
+            </div>
+            <div className="row">
+              <dt>Codex logs</dt>
+              <dd>
+                {s.logFiles.codex} total · {s.logFiles.compressed} compressed · {s.logFiles.archived}{' '}
+                archived
+              </dd>
+            </div>
+            <div className="row">
+              <dt>Cline extension tasks</dt>
+              <dd>{s.logFiles.cline}</dd>
+            </div>
+          </>
+        )}
         <div className="row">
           <dt>Report timezone</dt>
           <dd>{s.timezone}</dd>
@@ -34,8 +53,9 @@ export function Sources({ status: s }: { status: Status }) {
         </div>
       </dl>
       <p>
-        Session dates and projects use Claude Code and Codex metadata. Other agents may have daily
-        reports only. Cache hit rate divides cache reads by all input tokens, including reads and writes.
+        File counts cover all dates. Claude Code and Codex share local logs with their VS Code
+        extensions. Choose All time to include older or undated sessions. Remote sessions require
+        running AIUsage where the logs are stored.
       </p>
     </section>
   )
@@ -84,8 +104,8 @@ export function Settings({ prefs, save, status, post }: PrefProps & { status: St
       {ask && (
         <Dialog title="Clear cached analytics?" close={() => set(false)}>
           <p>
-            Remove cached reports and project aliases. Source logs, settings and budgets are preserved. A
-            refresh can rebuild your reports.
+            Remove cached reports and project aliases. Source logs, settings and budgets are preserved.
+            A refresh can rebuild your reports.
           </p>
           <div className="flex gap-2">
             <Button onClick={() => set(false)}>Cancel</Button>
@@ -310,8 +330,8 @@ export function Wrapped({ version }: { version: number }) {
         </div>
       </div>
       <p>
-        Preview for the whole period, ranked by tokens. Generated locally without project names, paths or
-        session identifiers.
+        Preview for the whole period, ranked by tokens. Generated locally without project names, paths
+        or session identifiers.
       </p>
       {data?.current.days ? (
         <>
@@ -331,7 +351,11 @@ export function Wrapped({ version }: { version: number }) {
         </>
       ) : (
         <p>
-          {error ? 'Unable to load this period.' : data ? 'No usage this period.' : 'Preparing preview…'}
+          {error
+            ? 'Unable to load this period.'
+            : data
+              ? 'No usage this period.'
+              : 'Preparing preview…'}
         </p>
       )}
     </section>

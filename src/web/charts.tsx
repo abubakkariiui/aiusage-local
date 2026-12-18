@@ -3,7 +3,15 @@ import { init, use } from 'echarts/core'
 import { BarChart } from 'echarts/charts'
 import { GridComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
-import { ArrowUpRight, ArrowDownRight, Box, CalendarDays, Coins, Layers, ArrowRight } from 'lucide-react'
+import {
+  ArrowUpRight,
+  ArrowDownRight,
+  Box,
+  CalendarDays,
+  Coins,
+  Layers,
+  ArrowRight,
+} from 'lucide-react'
 import {
   agentName,
   compact,
@@ -238,7 +246,8 @@ function Bars({
   )
 }
 export function Charts({ data, go, theme }: { data: Overview; go: Go; theme: string }) {
-  const [metric, setMetric] = useState<'tokens' | 'cost'>(data.current.cost === null ? 'tokens' : 'cost')
+  const [chosen, setMetric] = useState<'tokens' | 'cost'>()
+  const metric = chosen ?? (data.current.cost === null || data.current.partial ? 'tokens' : 'cost')
   const total = data.current[metric] ?? 0
   const agents = [...data.agents].sort((a, b) => (b[metric] ?? -1) - (a[metric] ?? -1))
   const filter = (a: Item) =>
@@ -305,7 +314,9 @@ export function Charts({ data, go, theme }: { data: Overview; go: Go; theme: str
           </svg>
           <div>
             <strong>{metric === 'cost' ? money(data.current.cost) : compact(total)}</strong>
-            <small>{metric === 'cost' ? 'Total cost' : 'Tokens'}</small>
+            <small>
+              {metric === 'cost' ? (data.current.partial ? 'Known cost' : 'Total cost') : 'Tokens'}
+            </small>
           </div>
         </div>
         <div className="breakdown">

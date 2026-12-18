@@ -11,6 +11,7 @@ export function isolated(root) {
     XDG_DATA_HOME: root,
     CLAUDE_CONFIG_DIR: path.join(root, '.claude'),
     CODEX_HOME: path.join(root, '.codex'),
+    CLINE_DATA_DIR: '',
     AIUSAGE_HOME: path.join(root, 'db'),
     CCUSAGE_TELEMETRY_DISABLED: '1',
     DO_NOT_TRACK: '1',

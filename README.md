@@ -26,6 +26,22 @@ To try sample data without reading your own logs, run `npx aiusage-local --demo`
 
 Choose **All time** next to **90D** for every date in the available logs. Agent and model filters still apply. For histories longer than 120 days, select a monthly bar to open its daily breakdown. The dashboard omits prior-period comparisons in All time. CSV exports include the complete filtered history.
 
+## VS Code on Windows
+
+Run `npx aiusage-local@latest` in a terminal under the same Windows account as the extensions. Open **Settings → Source detection** to check log counts. The initial dashboard covers 30 days. Choose **All time** to include older history and undated sessions.
+
+| Extension | Local usage files |
+| --- | --- |
+| Codex | `%USERPROFILE%\.codex\sessions` and `%USERPROFILE%\.codex\archived_sessions`, including compressed `.jsonl.zst` files |
+| Claude Code | `%USERPROFILE%\.claude\projects` and the Claude XDG projects directory |
+| Cline | `%APPDATA%\Code\User\globalStorage\saoudrizwan.claude-dev\tasks` or the equivalent under `Code - Insiders` |
+
+When the terminal's `HOME` differs from `USERPROFILE`, AIUsage checks both for Codex and Claude Code. Explicit `CODEX_HOME`, `CLAUDE_CONFIG_DIR` and `CLINE_DATA_DIR` values replace the defaults for their respective agents. Each accepts a comma-separated list. Point them at the same directories used by your extensions. For WSL, SSH or containers, run the dashboard where the logs are stored.
+
+If usage looks low, stop the dashboard and run `npx aiusage-local@latest doctor`. Check `logFiles`, each agent's token total, `undatedSessions` and `missingPrices`. The compressed and archived counts are subsets of Codex logs and may overlap. A file may contain no usage records. Models without offline prices still count toward tokens. The cost chart includes only known prices.
+
+AIUsage reads local usage records. It cannot recover deleted logs, cloud-only sessions or activity that an extension never wrote to a supported format. GitHub Copilot CLI reports do not provide general coverage of VS Code Copilot Chat.
+
 ## Run from this checkout
 
 ```sh
@@ -45,7 +61,7 @@ Build and inspect the exact local package. Run the verifier from the checkout. I
 
 ```sh
 npm run pack:local
-tar -tvf aiusage-local-0.2.1.tgz
+tar -tvf aiusage-local-0.2.2.tgz
 npm run verify:pack
 ```
 
@@ -56,7 +72,7 @@ npm run verify:pack
 From the checkout after verification, install into a fresh folder.
 
 ```powershell
-$archive = (Resolve-Path .\aiusage-local-0.2.1.tgz).Path
+$archive = (Resolve-Path .\aiusage-local-0.2.2.tgz).Path
 $folder = Join-Path $env:TEMP ("aiusage-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $folder | Out-Null
 Set-Location $folder
@@ -68,7 +84,7 @@ npm.cmd install --omit=dev $archive
 ### macOS and Linux
 
 ```sh
-archive="$PWD/aiusage-local-0.2.1.tgz"
+archive="$PWD/aiusage-local-0.2.2.tgz"
 cd "$(mktemp -d)"
 npm init -y
 npm install --omit=dev "$archive"
@@ -100,7 +116,8 @@ Daily and monthly reports, JSON, CSV, doctor and reindex run a single refresh an
 
 - The adapter pins [ccusage](https://github.com/ccusage/ccusage) 20.1.3. Its native packages cover Windows, macOS and Linux on x64 and arm64. Keep npm optional dependencies enabled. The executable resolves from the installed dependency. There is no startup download or shell command interpolation.
 - The verified [JSON report](https://ccusage.com/guide/json-output) is `daily --sections daily,session --by-agent --json --offline` with the system IANA timezone, a private working directory and an explicit empty config. DO_NOT_TRACK disables upstream telemetry. The tests compare it to the three separate candidate commands. Only unified agent/model daily rows contribute to time-series totals. Monthly rows are grouped locally. Session totals are independent. When possible, changed files trigger a bounded report using `--since`.
-- Claude Code uses `~/.claude/projects`, the Claude XDG location and `CLAUDE_CONFIG_DIR`. Codex uses `~/.codex/sessions` or `CODEX_HOME/sessions`. Prefer absolute overrides. Read-only metadata adapters use observed usage dates, working-directory basenames, and hashed provider-scoped session keys. Ambiguous names remain unknown. Additional agents in compatible unified reports can appear in daily analytics. Dedicated metadata and file watches cover Claude Code and Codex. Other agents may need manual or full reconciliation.
+- Claude Code uses `~/.claude/projects`, the Claude XDG location and `CLAUDE_CONFIG_DIR`. Nested subagent logs contribute dates to their parent session. Codex uses `sessions` and `archived_sessions` under `~/.codex` or `CODEX_HOME`. Active files take priority over matching archived copies. Within each directory, plain files take priority over compressed copies. Prefer absolute overrides.
+- File watches cover Claude Code, Codex and Cline extension tasks in VS Code and VS Code Insiders. AIUsage uses observed usage dates and hashed session keys. Project names come from Claude Code and Codex working-directory basenames. Ambiguous or unavailable projects remain unknown. Other agents may need a manual refresh or full reconciliation.
 - Multi-day session costs are never split by assumption. The session and project tables count sessions wholly covered by the selected dates. When only part of a session overlaps, open its full date range from Sessions to see totals. All time includes undated sessions, which are excluded from date-specific reports. Missing metadata can therefore make project totals lower than daily usage. The Live page shows last activity and changes between snapshots. It has no per-request stream or inferred token rate.
 - All date labels use the server's local calendar. Weeks begin Monday. Today and the current month are incomplete. Comparisons use the immediately preceding equal number of calendar days. A zero baseline shows New or a dash. In a custom range, choose 1–1,096 days. Wrapped uses a full month or calendar year and ranks by tokens. Its PNG is generated locally without paths, project labels or session IDs.
 - When an agent reports more tokens than the available model detail accounts for, the difference appears as **Unattributed** in the daily model breakdown. This preserves the reported total without assigning those tokens to a specific model. A blank CSV cost with price `included` means the reported costs are already counted. Single-model sessions retain their own reported totals, so session and daily model attribution can differ.

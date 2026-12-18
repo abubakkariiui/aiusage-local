@@ -105,6 +105,7 @@ export class Engine extends EventEmitter {
     })
     this.data = empty()
     Object.assign(this.status, {
+      logFiles: undefined,
       synced: '',
       error: '',
       warning: '',
@@ -140,6 +141,7 @@ export class Engine extends EventEmitter {
         this.emitUpdate()
       }
       const scan = s.demo ? undefined : await this.scanner.scan(signal)
+      s.logFiles = scan?.logFiles
       const full = force || Date.now() - this.lastFull >= 15 * 60 * 1000 || !!s.error
       if (!full && scan && scan.signature === this.scanner.signature) return
       if (!s.busy) {
@@ -217,7 +219,8 @@ export class Engine extends EventEmitter {
     this.watcher = chokidar.watch(roots, {
       ignoreInitial: true,
       followSymlinks: false,
-      ignored: (p, stats) => !!stats?.isFile() && !p.endsWith('.jsonl'),
+      ignored: (p, stats) =>
+        !!stats?.isFile() && !/(?:\.jsonl(?:\.zst)?|[\\/]ui_messages\.json)$/.test(p),
       awaitWriteFinish: { stabilityThreshold: 500, pollInterval: 100 },
     })
     this.watcher

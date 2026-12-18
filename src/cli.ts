@@ -8,7 +8,7 @@ import { groupBy, money } from './shared.js'
 import { binary } from './adapter.js'
 const cli = new Command()
   .name('aiusage')
-  .version('0.2.1')
+  .version('0.2.2')
   .description('Local AI coding analytics')
   .option('--demo', 'use isolated in-memory sample data')
   .option('--no-open', 'skip browser launch')
@@ -92,10 +92,45 @@ async function main() {
           }
         })
       if (action === 'doctor' || action === 'reindex') {
-        const { sources, synced, timezone, warning } = engine.status
+        const { sources, synced, timezone, warning, logFiles } = engine.status
+        const diagnostics =
+          action === 'doctor'
+            ? {
+                logFiles,
+                agents: Object.entries(groupBy(daily, (r) => r.agent)).map(([agent, entries]) => {
+                  const sessions = engine.scope.sessions.filter((r) => r.agent === agent)
+                  const { tokens, cost, partial } = summarize(entries)
+                  return {
+                    agent,
+                    tokens,
+                    cost,
+                    partial,
+                    undatedSessions: new Set(sessions.filter((r) => !r.dates.length).map((r) => r.id))
+                      .size,
+                    missingPrices: [
+                      ...new Set(
+                        entries
+                          .filter((r) => r.price === 'unknown' || r.price === 'partial')
+                          .map((r) => r.model),
+                      ),
+                    ],
+                  }
+                }),
+              }
+            : {}
         console.log(
           JSON.stringify(
-            { ok: true, ccusage: '20.1.3', offline: true, sources, synced, timezone, totals, warning },
+            {
+              ok: true,
+              ccusage: '20.1.3',
+              offline: true,
+              sources,
+              synced,
+              timezone,
+              totals,
+              warning,
+              ...diagnostics,
+            },
             null,
             2,
           ),

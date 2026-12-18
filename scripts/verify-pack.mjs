@@ -1,6 +1,7 @@
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, renameSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve, dirname, delimiter } from 'node:path'
+import { join, resolve, dirname, delimiter, basename } from 'node:path'
+import { zstdCompressSync } from 'node:zlib'
 import { once } from 'node:events'
 import net from 'node:net'
 import { execFileSync, spawn } from 'node:child_process'
@@ -94,7 +95,9 @@ async function start(demo, graceful = false) {
     args.unshift(
       '--import',
       'data:text/javascript,' +
-        encodeURIComponent("process.once('message',()=>{process.disconnect();process.emit('SIGTERM')})"),
+        encodeURIComponent(
+          "process.once('message',()=>{process.disconnect();process.emit('SIGTERM')})",
+        ),
     )
   const child = spawn(process.execPath, args, {
     cwd,
@@ -175,4 +178,15 @@ await start(false)
 f.addCodexGap()
 writeFileSync(f.codex, '{', { flag: 'a' })
 await start(false, true)
+const archived = join(env.CODEX_HOME, 'archived_sessions')
+mkdirSync(archived)
+writeFileSync(join(archived, basename(f.codex) + '.zst'), zstdCompressSync(readFileSync(f.codex)))
+renameSync(f.codex, join(root, 'uncompressed-backup'))
+const doctor = cli('doctor')
+assert(!/Users|secret|rollout|fake home|\.jsonl/.test(doctor))
+const diagnostics = JSON.parse(doctor)
+assert.equal(diagnostics.totals.tokens, 3850)
+assert.equal(diagnostics.logFiles.compressed, 1)
+assert.equal(diagnostics.logFiles.archived, 1)
+assert.equal(diagnostics.agents.find((a) => a.agent === 'codex').undatedSessions, 0)
 console.log('Installed CLI reports, assets, API, deep link, shutdown and port reuse passed.')

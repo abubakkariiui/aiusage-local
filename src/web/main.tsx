@@ -434,8 +434,8 @@ function App() {
                 (data.current.cost === null &&
                   data.current.unattributedTokens !== data.current.tokens)) && (
                 <div className="notice">
-                  Missing prices · Only known costs contribute to totals. Switch to tokens for full
-                  coverage.
+                  Missing prices · USD totals only include known costs. Tokens still count. Check Models
+                  for missing or partial prices.
                 </div>
               )}
             {error && !data ? (
@@ -466,8 +466,8 @@ function App() {
                       : 'No usage detected'}
                 </h2>
                 <p>
-                  Check ~/.claude/projects and ~/.codex/sessions, or your CLAUDE_CONFIG_DIR and
-                  CODEX_HOME overrides.
+                  Check Settings for log counts. For VS Code, run AIUsage in the environment where the
+                  extension runs. Check your CLAUDE_CONFIG_DIR and CODEX_HOME overrides.
                 </p>
                 <Button onClick={() => post('refresh')}>Rescan</Button>
                 <p>Try an isolated demo in another terminal</p>
